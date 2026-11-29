@@ -15,6 +15,9 @@ from .serializers import (article_schema, articles_schema, comment_schema,
 
 blueprint = Blueprint('articles', __name__)
 
+DEFAULT_ARTICLES_LIMIT = 20
+MAX_ARTICLES_LIMIT = 100
+
 
 ##########
 # Articles
@@ -23,9 +26,10 @@ blueprint = Blueprint('articles', __name__)
 @blueprint.route('/api/articles', methods=('GET',))
 @jwt_optional
 @use_kwargs({'tag': fields.Str(), 'author': fields.Str(),
-             'favorited': fields.Str(), 'limit': fields.Int(), 'offset': fields.Int()})
+             'favorited': fields.Str(), 'limit': fields.Int(), 'offset': fields.Int()},
+            location='query')
 @marshal_with(articles_schema)
-def get_articles(tag=None, author=None, favorited=None, limit=20, offset=0):
+def get_articles(tag=None, author=None, favorited=None, limit=DEFAULT_ARTICLES_LIMIT, offset=0):
     res = Article.query
     if tag:
         res = res.filter(Article.tagList.any(Tags.tagname == tag))
@@ -33,7 +37,14 @@ def get_articles(tag=None, author=None, favorited=None, limit=20, offset=0):
         res = res.join(Article.author).join(User).filter(User.username == author)
     if favorited:
         res = res.join(Article.favoriters).filter(User.username == favorited)
-    return res.offset(offset).limit(limit).all()
+
+    if limit is None:
+        limit = DEFAULT_ARTICLES_LIMIT
+    limit = max(0, min(limit, MAX_ARTICLES_LIMIT))
+    offset = max(0, offset or 0)
+
+    return res.order_by(Article.createdAt.desc(), Article.id.desc()) \
+        .offset(offset).limit(limit).all()
 
 
 @blueprint.route('/api/articles', methods=('POST',))
@@ -113,7 +124,7 @@ def unfavorite_an_article(slug):
 
 @blueprint.route('/api/articles/feed', methods=('GET',))
 @jwt_required
-@use_kwargs({'limit': fields.Int(), 'offset': fields.Int()})
+@use_kwargs({'limit': fields.Int(), 'offset': fields.Int()}, location='query')
 @marshal_with(articles_schema)
 def articles_feed(limit=20, offset=0):
     return Article.query.join(current_user.profile.follows). \

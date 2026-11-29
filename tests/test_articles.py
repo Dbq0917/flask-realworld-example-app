@@ -5,6 +5,59 @@ from datetime import datetime
 
 class TestArticleViews:
 
+    def _create_articles(self, testapp, token, count):
+        slugs = []
+        for index in range(count):
+            resp = testapp.post_json(url_for('articles.make_article'), {
+                "article": {
+                    "title": "Pagination article {}".format(index),
+                    "description": "Ever wonder how?",
+                    "body": "You have to believe",
+                    "tagList": ["pagination"]
+                }
+            }, headers={
+                'Authorization': 'Token {}'.format(token)
+            })
+            slugs.append(resp.json['article']['slug'])
+        return slugs
+
+    def _login(self, testapp, user):
+        resp = testapp.post_json(url_for('user.login_user'), {'user': {
+            'email': user.email,
+            'password': 'myprecious'
+        }})
+        return str(resp.json['user']['token'])
+
+    def test_get_articles_has_stable_pagination_order(self, testapp, user):
+        user = user.get()
+        token = self._login(testapp, user)
+        slugs = self._create_articles(testapp, token, 5)
+
+        pages = [
+            testapp.get(url_for('articles.get_articles', limit=2, offset=offset))
+            for offset in (0, 2, 4)
+        ]
+        returned_slugs = [
+            article['slug']
+            for page in pages
+            for article in page.json['articles']
+        ]
+
+        assert returned_slugs == list(reversed(slugs))
+        assert len(set(returned_slugs)) == len(slugs)
+
+    def test_get_articles_caps_limit(self, testapp, user, monkeypatch):
+        from conduit.articles import views
+
+        user = user.get()
+        token = self._login(testapp, user)
+        self._create_articles(testapp, token, 3)
+        monkeypatch.setattr(views, 'MAX_ARTICLES_LIMIT', 2)
+
+        resp = testapp.get(url_for('articles.get_articles', limit=100000))
+
+        assert len(resp.json['articles']) == 2
+
     def test_get_articles_by_author(self, testapp, user):
         user = user.get()
         resp = testapp.post_json(url_for('user.login_user'), {'user': {

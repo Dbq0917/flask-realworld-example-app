@@ -48,6 +48,10 @@ class Comment(Model, SurrogatePK):
 
 class Article(SurrogatePK, Model):
     __tablename__ = 'article'
+    __table_args__ = (
+        db.Index('ix_article_created_at_id', 'createdAt', 'id'),
+        {'extend_existing': True},
+    )
 
     id = db.Column(db.Integer, primary_key=True)
     slug = Column(db.Text, unique=True)
