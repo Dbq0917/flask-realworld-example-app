@@ -7,7 +7,9 @@ from sqlalchemy.exc import IntegrityError
 
 from conduit.database import db
 from conduit.exceptions import InvalidUsage
-from conduit.profile.models import UserProfile
+from conduit.articles.models import (Article, Comment, delete_articles_cascade,
+                                     favoriter_assoc)
+from conduit.profile.models import UserProfile, followers_assoc
 from .models import User
 from .serializers import user_schema
 
@@ -64,3 +66,30 @@ def update_user(**kwargs):
         kwargs['updated_at'] = user.created_at.replace(tzinfo=None)
     user.update(**kwargs)
     return user
+
+
+@blueprint.route('/api/user', methods=('DELETE',))
+@jwt_required
+def delete_user():
+    user = current_user
+    profile = user.profile
+    if profile is not None:
+        profile_id = profile.id
+        article_ids = [row.id for row in
+                       db.session.query(Article.id).filter(Article.author_id == profile_id)]
+        # the user's articles, together with comments/favorites/tags on them
+        delete_articles_cascade(article_ids)
+        # comments the user left on other people's articles
+        Comment.query.filter(Comment.author_id == profile_id).delete(synchronize_session=False)
+        # favorites the user handed out
+        db.session.execute(
+            favoriter_assoc.delete().where(favoriter_assoc.c.favoriter == profile_id))
+        # follow relations in both directions
+        db.session.execute(followers_assoc.delete().where(
+            (followers_assoc.c.follower == profile_id) |
+            (followers_assoc.c.followed_by == profile_id)))
+        db.session.execute(
+            UserProfile.__table__.delete().where(UserProfile.id == profile_id))
+    db.session.execute(User.__table__.delete().where(User.id == user.id))
+    db.session.commit()
+    return '', 200

@@ -7,11 +7,78 @@ from subprocess import call
 import click
 from flask import current_app
 from flask.cli import with_appcontext
+from sqlalchemy import text
 from werkzeug.exceptions import MethodNotAllowed, NotFound
+
+from conduit.database import db
 
 HERE = os.path.abspath(os.path.dirname(__file__))
 PROJECT_ROOT = os.path.join(HERE, os.pardir)
 TEST_PATH = os.path.join(PROJECT_ROOT, 'tests')
+
+# Orphaned rows left behind by deletes that did not cascade. Parents are
+# listed before their dependents so that rows orphaned by an earlier step
+# of the same sweep are caught as well.
+# (table, own pk column or None, fk column, parent table, parent pk column)
+ORPHAN_CHECKS = (
+    ('userprofile', 'id', 'user_id', 'users', 'id'),
+    ('article', 'id', 'author_id', 'userprofile', 'id'),
+    ('comment', 'id', 'article_id', 'article', 'id'),
+    ('comment', 'id', 'author_id', 'userprofile', 'id'),
+    ('favoritor_assoc', None, 'favoriter', 'userprofile', 'id'),
+    ('favoritor_assoc', None, 'favorited_article', 'article', 'id'),
+    ('tag_assoc', None, 'article', 'article', 'id'),
+    ('tag_assoc', None, 'tag', 'tags', 'id'),
+    ('followers_assoc', None, 'follower', 'userprofile', 'id'),
+    ('followers_assoc', None, 'followed_by', 'userprofile', 'id'),
+)
+
+
+def _delete_orphaned(table, pk_column, fk_column, parent_table, parent_column, batch_size):
+    """Delete rows of ``table`` whose foreign key no longer matches a parent.
+
+    Deletes in batches, committing after every batch, so the sweep never
+    holds one long transaction. Returns the number of rows removed.
+    """
+    orphan_cond = (
+        '{fk} NOT IN (SELECT {parent_pk} FROM {parent_table})'.format(
+            fk=fk_column, parent_pk=parent_column, parent_table=parent_table))
+    if pk_column:
+        delete_sql = (
+            'DELETE FROM {table} WHERE {pk} IN ('
+            'SELECT {pk} FROM {table} WHERE {cond} LIMIT :batch_size)'.format(
+                table=table, pk=pk_column, cond=orphan_cond))
+    else:
+        # association tables have no surrogate key; batch on the fk values
+        delete_sql = (
+            'DELETE FROM {table} WHERE {fk} IN ('
+            'SELECT {fk} FROM {table} WHERE {cond} LIMIT :batch_size)'.format(
+                table=table, fk=fk_column, cond=orphan_cond))
+    removed = 0
+    while True:
+        result = db.session.execute(text(delete_sql), {'batch_size': batch_size})
+        db.session.commit()
+        if not result.rowcount:
+            break
+        removed += result.rowcount
+    return removed
+
+
+@click.command()
+@click.option('--batch-size', default=1000, show_default=True,
+              help='Maximum number of rows deleted per transaction.')
+@with_appcontext
+def clean_orphans(batch_size):
+    """Remove orphaned rows (comments, articles, associations) whose parent
+    record no longer exists."""
+    total = 0
+    while True:
+        removed = sum(_delete_orphaned(table, pk, fk, parent, parent_pk, batch_size)
+                      for table, pk, fk, parent, parent_pk in ORPHAN_CHECKS)
+        total += removed
+        if not removed:
+            break
+    click.echo('Removed {} orphaned row(s).'.format(total))
 
 
 @click.command()

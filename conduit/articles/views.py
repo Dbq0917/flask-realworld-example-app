@@ -7,9 +7,10 @@ from flask_apispec import marshal_with, use_kwargs
 from flask_jwt_extended import current_user, jwt_required, jwt_optional
 from marshmallow import fields
 
+from conduit.database import db
 from conduit.exceptions import InvalidUsage
 from conduit.user.models import User
-from .models import Article, Tags, Comment
+from .models import Article, Tags, Comment, delete_articles_cascade
 from .serializers import (article_schema, articles_schema, comment_schema,
                           comments_schema)
 
@@ -71,7 +72,10 @@ def update_article(slug, **kwargs):
 @jwt_required
 def delete_article(slug):
     article = Article.query.filter_by(slug=slug, author_id=current_user.profile.id).first()
-    article.delete()
+    if not article:
+        raise InvalidUsage.article_not_found()
+    delete_articles_cascade([article.id])
+    db.session.commit()
     return '', 200
 
 

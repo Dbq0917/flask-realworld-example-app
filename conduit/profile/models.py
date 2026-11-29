@@ -5,8 +5,10 @@ from conduit.database import (Model, SurrogatePK, db,
 
 
 followers_assoc = db.Table("followers_assoc",
-                           db.Column("follower", db.Integer, db.ForeignKey("userprofile.user_id")),
-                           db.Column("followed_by", db.Integer, db.ForeignKey("userprofile.user_id")))
+                           db.Column("follower", db.Integer,
+                                     db.ForeignKey("userprofile.id", ondelete="CASCADE")),
+                           db.Column("followed_by", db.Integer,
+                                     db.ForeignKey("userprofile.id", ondelete="CASCADE")))
 
 
 class UserProfile(Model, SurrogatePK):
@@ -15,14 +17,16 @@ class UserProfile(Model, SurrogatePK):
     # id is needed for primary join, it does work with SurrogatePK class
     id = db.Column(db.Integer, primary_key=True)
 
-    user_id = reference_col('users', nullable=False)
-    user = relationship('User', backref=db.backref('profile', uselist=False))
+    user_id = reference_col('users', nullable=False, ondelete='CASCADE')
+    user = relationship('User', backref=db.backref('profile', uselist=False,
+                                                   passive_deletes=True))
     follows = relationship('UserProfile',
                            secondary=followers_assoc,
                            primaryjoin=id == followers_assoc.c.follower,
                            secondaryjoin=id == followers_assoc.c.followed_by,
-                           backref='followed_by',
-                           lazy='dynamic')
+                           backref=db.backref('followed_by', passive_deletes=True),
+                           lazy='dynamic',
+                           passive_deletes=True)
 
     def __init__(self, user, **kwargs):
         db.Model.__init__(self, user=user, **kwargs)

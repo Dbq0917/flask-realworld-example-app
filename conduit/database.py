@@ -31,7 +31,7 @@ class SurrogatePK(object):
             return cls.query.get(int(record_id))
 
 
-def reference_col(tablename, nullable=False, pk_name='id', **kwargs):
+def reference_col(tablename, nullable=False, pk_name='id', ondelete=None, **kwargs):
     """Column that adds primary key foreign key reference.
 
     Usage: ::
@@ -40,5 +40,5 @@ def reference_col(tablename, nullable=False, pk_name='id', **kwargs):
         category = relationship('Category', backref='categories')
     """
     return db.Column(
-        db.ForeignKey('{0}.{1}'.format(tablename, pk_name)),
+        db.ForeignKey('{0}.{1}'.format(tablename, pk_name), ondelete=ondelete),
         nullable=nullable, **kwargs)

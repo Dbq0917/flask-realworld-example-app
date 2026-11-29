@@ -10,12 +10,16 @@ from conduit.database import (Model, SurrogatePK, db, Column,
 from conduit.profile.models import UserProfile
 
 favoriter_assoc = db.Table("favoritor_assoc",
-                           db.Column("favoriter", db.Integer, db.ForeignKey("userprofile.id")),
-                           db.Column("favorited_article", db.Integer, db.ForeignKey("article.id")))
+                           db.Column("favoriter", db.Integer,
+                                     db.ForeignKey("userprofile.id", ondelete="CASCADE")),
+                           db.Column("favorited_article", db.Integer,
+                                     db.ForeignKey("article.id", ondelete="CASCADE")))
 
 tag_assoc = db.Table("tag_assoc",
-                     db.Column("tag", db.Integer, db.ForeignKey("tags.id")),
-                     db.Column("article", db.Integer, db.ForeignKey("article.id")))
+                     db.Column("tag", db.Integer,
+                               db.ForeignKey("tags.id", ondelete="CASCADE")),
+                     db.Column("article", db.Integer,
+                               db.ForeignKey("article.id", ondelete="CASCADE")))
 
 
 class Tags(Model):
@@ -38,9 +42,9 @@ class Comment(Model, SurrogatePK):
     body = Column(db.Text)
     createdAt = Column(db.DateTime, nullable=False, default=dt.datetime.utcnow)
     updatedAt = Column(db.DateTime, nullable=False, default=dt.datetime.utcnow)
-    author_id = reference_col('userprofile', nullable=False)
-    author = relationship('UserProfile', backref=db.backref('comments'))
-    article_id = reference_col('article', nullable=False)
+    author_id = reference_col('userprofile', nullable=False, ondelete='CASCADE')
+    author = relationship('UserProfile', backref=db.backref('comments', passive_deletes=True))
+    article_id = reference_col('article', nullable=False, ondelete='CASCADE')
 
     def __init__(self, article, author, body, **kwargs):
         db.Model.__init__(self, author=author, body=body, article=article, **kwargs)
@@ -56,18 +60,20 @@ class Article(SurrogatePK, Model):
     body = Column(db.Text)
     createdAt = Column(db.DateTime, nullable=False, default=dt.datetime.utcnow)
     updatedAt = Column(db.DateTime, nullable=False, default=dt.datetime.utcnow)
-    author_id = reference_col('userprofile', nullable=False)
-    author = relationship('UserProfile', backref=db.backref('articles'))
+    author_id = reference_col('userprofile', nullable=False, ondelete='CASCADE')
+    author = relationship('UserProfile', backref=db.backref('articles', passive_deletes=True))
     favoriters = relationship(
         'UserProfile',
         secondary=favoriter_assoc,
-        backref='favorites',
-        lazy='dynamic')
+        backref=db.backref('favorites', passive_deletes=True),
+        lazy='dynamic',
+        passive_deletes=True)
 
     tagList = relationship(
         'Tags', secondary=tag_assoc, backref='articles')
 
-    comments = relationship('Comment', backref=db.backref('article'), lazy='dynamic')
+    comments = relationship('Comment', backref=db.backref('article'), lazy='dynamic',
+                            passive_deletes=True)
 
     def __init__(self, author, title, body, description, slug=None, **kwargs):
         db.Model.__init__(self, author=author, title=title, description=description, body=body,
@@ -110,3 +116,21 @@ class Article(SurrogatePK, Model):
             profile = current_user.profile
             return self.query.join(Article.favoriters).filter(UserProfile.id == profile.id).count() == 1
         return False
+
+
+def delete_articles_cascade(article_ids):
+    """Bulk-delete articles together with every row that depends on them.
+
+    Uses set-based DELETE statements only: dependent rows (comments,
+    favorites, tag associations) are never loaded into memory, and the
+    whole cascade is a constant number of statements that can be committed
+    as one short transaction.
+    """
+    ids = list(article_ids)
+    if not ids:
+        return
+    Comment.query.filter(Comment.article_id.in_(ids)).delete(synchronize_session=False)
+    db.session.execute(
+        favoriter_assoc.delete().where(favoriter_assoc.c.favorited_article.in_(ids)))
+    db.session.execute(tag_assoc.delete().where(tag_assoc.c.article.in_(ids)))
+    db.session.execute(Article.__table__.delete().where(Article.id.in_(ids)))
