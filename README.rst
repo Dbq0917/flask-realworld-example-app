@@ -48,6 +48,17 @@ variable is unset or is set to ``0``, so that ``ProdConfig`` is used, and
 set ``DATABASE_URL`` which is your postgresql URI for example
 ``postgresql://localhost/example`` (this is set by default in heroku).
 
+Favorite relationships are stored one row per (user, article) pair, backed
+by a unique constraint. When upgrading a database that may contain
+historical duplicate rows, apply the migration (which deduplicates first and
+then adds the constraint) with::
+
+    flask db upgrade
+
+To collapse duplicate rows manually without running the migration, use::
+
+    flask dedupe-favorites
+
 
 Shell
 -----

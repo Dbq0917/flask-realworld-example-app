@@ -62,6 +62,48 @@ def clean():
 
 
 @click.command()
+@with_appcontext
+def dedupe_favorites():
+    """Collapse duplicate rows in the favoriter association table.
+
+    Keeps one row per (favoriter, favorited_article) pair so the unique
+    constraint can be applied afterwards. Works on both SQLite and PostgreSQL
+    without relying on database-specific syntax.
+    """
+    from sqlalchemy import func
+
+    from conduit.articles.models import favoriter_assoc
+    from conduit.extensions import db
+
+    assoc = favoriter_assoc
+    duplicates = db.session.query(
+        assoc.c.favoriter,
+        assoc.c.favorited_article,
+    ).group_by(
+        assoc.c.favoriter,
+        assoc.c.favorited_article,
+    ).having(func.count() > 1).all()
+
+    removed = 0
+    for favoriter, favorited_article in duplicates:
+        result = db.session.execute(
+            assoc.delete().where(
+                (assoc.c.favoriter == favoriter) &
+                (assoc.c.favorited_article == favorited_article)))
+        deleted = result.rowcount or 0
+        # One row represents the relationship itself; everything above it is
+        # a duplicate that is being discarded.
+        removed += max(deleted - 1, 0)
+        db.session.execute(
+            assoc.insert().values(
+                favoriter=favoriter,
+                favorited_article=favorited_article))
+
+    db.session.commit()
+    click.echo('Removed {0} duplicate favorite row(s).'.format(removed))
+
+
+@click.command()
 @click.option('--url', default=None,
               help='Url to test (ex. /static/image.png)')
 @click.option('--order', default='rule',

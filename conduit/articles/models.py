@@ -2,16 +2,21 @@
 
 import datetime as dt
 
+from sqlalchemy.exc import IntegrityError
 from flask_jwt_extended import current_user
 from slugify import slugify
 
 from conduit.database import (Model, SurrogatePK, db, Column,
                               reference_col, relationship)
-from conduit.profile.models import UserProfile
+from conduit.profile.models import UserProfile  # noqa: F401 (used by relationship strings)
 
-favoriter_assoc = db.Table("favoritor_assoc",
-                           db.Column("favoriter", db.Integer, db.ForeignKey("userprofile.id")),
-                           db.Column("favorited_article", db.Integer, db.ForeignKey("article.id")))
+favoriter_assoc = db.Table(
+    "favoritor_assoc",
+    db.Column("favoriter", db.Integer, db.ForeignKey("userprofile.id")),
+    db.Column("favorited_article", db.Integer, db.ForeignKey("article.id")),
+    db.UniqueConstraint("favoriter", "favorited_article",
+                        name="uq_favoritor_favorited_article"),
+    db.Index("ix_favoritor_assoc_article", "favorited_article"))
 
 tag_assoc = db.Table("tag_assoc",
                      db.Column("tag", db.Integer, db.ForeignKey("tags.id")),
@@ -74,19 +79,33 @@ class Article(SurrogatePK, Model):
                           slug=slug or slugify(title), **kwargs)
 
     def favourite(self, profile):
-        if not self.is_favourite(profile):
-            self.favoriters.append(profile)
-            return True
-        return False
+        if self.is_favourite(profile):
+            return False
+        db.session.execute(
+            favoriter_assoc.insert().values(
+                favoriter=profile.id,
+                favorited_article=self.id))
+        try:
+            db.session.commit()
+        except IntegrityError:
+            # A concurrent request already inserted the same (profile, article)
+            # pair; the unique constraint makes that a no-op instead of a 500.
+            db.session.rollback()
+            return False
+        return True
 
     def unfavourite(self, profile):
-        if self.is_favourite(profile):
-            self.favoriters.remove(profile)
-            return True
-        return False
+        result = db.session.execute(
+            favoriter_assoc.delete().where(
+                (favoriter_assoc.c.favoriter == profile.id) &
+                (favoriter_assoc.c.favorited_article == self.id)))
+        db.session.commit()
+        return result.rowcount > 0
 
     def is_favourite(self, profile):
-        return bool(self.query.filter(favoriter_assoc.c.favoriter == profile.id).count())
+        return bool(db.session.query(favoriter_assoc).filter(
+            favoriter_assoc.c.favoriter == profile.id,
+            favoriter_assoc.c.favorited_article == self.id).first())
 
     def add_tag(self, tag):
         if tag not in self.tagList:
@@ -102,11 +121,12 @@ class Article(SurrogatePK, Model):
 
     @property
     def favoritesCount(self):
-        return len(self.favoriters.all())
+        return db.session.query(favoriter_assoc).filter(
+            favoriter_assoc.c.favorited_article == self.id).count()
 
     @property
     def favorited(self):
         if current_user:
             profile = current_user.profile
-            return self.query.join(Article.favoriters).filter(UserProfile.id == profile.id).count() == 1
+            return self.is_favourite(profile)
         return False

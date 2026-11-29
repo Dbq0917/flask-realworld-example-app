@@ -55,6 +55,42 @@ class TestArticleViews:
                            )
         assert resp.json['article']['favorited']
 
+    def test_duplicate_favorite_and_single_unfavorite(self, testapp, user):
+        user = user.get()
+        resp = testapp.post_json(url_for('user.login_user'), {'user': {
+            'email': user.email,
+            'password': 'myprecious'
+        }})
+        token = str(resp.json['user']['token'])
+        headers = {'Authorization': 'Token {}'.format(token)}
+
+        created = testapp.post_json(url_for('articles.make_article'), {
+            "article": {
+                "title": "How to train your dragon",
+                "description": "Ever wonder?",
+                "body": "You have to believe",
+                "tagList": ["dragons"]
+            }
+        }, headers=headers)
+        slug = created.json['article']['slug']
+
+        first = testapp.post(url_for('articles.favorite_an_article', slug=slug),
+                             headers=headers)
+        second = testapp.post(url_for('articles.favorite_an_article', slug=slug),
+                              headers=headers)
+        assert first.status_code == 200 and second.status_code == 200
+        assert first.json['article']['favoritesCount'] == 1
+        assert second.json['article']['favoritesCount'] == 1
+
+        unfavorited = testapp.delete(
+            url_for('articles.unfavorite_an_article', slug=slug), headers=headers)
+        assert unfavorited.json['article']['favorited'] is False
+        assert unfavorited.json['article']['favoritesCount'] == 0
+
+        from conduit.articles.models import favoriter_assoc
+        from conduit.extensions import db
+        assert db.session.query(favoriter_assoc).count() == 0
+
     def test_get_articles_by_favoriter(self, testapp, user):
         user = user.get()
         resp = testapp.post_json(url_for('user.login_user'), {'user': {

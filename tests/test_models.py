@@ -132,6 +132,58 @@ class TestArticles:
         assert article.unfavourite(p1)
         assert not article.is_favourite(p1)
 
+    def test_favorite_is_idempotent(self):
+        user = User('foo', 'foo@bar.com')
+        user.save()
+        profile = UserProfile(user)
+        profile.save()
+        article = Article(profile, 'title', 'some body', description='some')
+        article.save()
+
+        assert article.favourite(profile)
+        assert not article.favourite(profile)
+        assert article.favoritesCount == 1
+
+    def test_unfavorite_removes_every_duplicate_row(self):
+        from conduit.articles.models import favoriter_assoc
+        from conduit.extensions import db
+        from sqlalchemy.exc import IntegrityError
+
+        user = User('foo', 'foo@bar.com')
+        user.save()
+        profile = UserProfile(user)
+        profile.save()
+        article = Article(profile, 'title', 'some body', description='some')
+        article.save()
+        article.favourite(profile)
+
+        # The association table rejects a second row for the same pair.
+        with pytest.raises(IntegrityError):
+            db.session.execute(favoriter_assoc.insert().values(
+                favoriter=profile.id, favorited_article=article.id))
+            db.session.commit()
+        db.session.rollback()
+
+        # One unfavorite clears the relationship entirely and stays idempotent.
+        assert article.unfavourite(profile)
+        assert not article.unfavourite(profile)
+        assert article.favoritesCount == 0
+        assert not article.is_favourite(profile)
+
+    def test_favorited_flag_is_scoped_to_the_article(self):
+        user = User('foo', 'foo@bar.com')
+        user.save()
+        profile = UserProfile(user)
+        profile.save()
+        liked = Article(profile, 'liked', 'body', description='d')
+        liked.save()
+        other = Article(profile, 'other', 'body', description='d')
+        other.save()
+
+        liked.favourite(profile)
+        assert liked.is_favourite(profile)
+        assert not other.is_favourite(profile)
+
     def test_add_tag(self, user):
         user = user.get()
         article = Article(user.profile, 'title', 'some body', description='some')
