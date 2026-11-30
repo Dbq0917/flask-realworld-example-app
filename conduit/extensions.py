@@ -43,8 +43,16 @@ migrate = Migrate()
 cache = Cache()
 cors = CORS()
 
-from conduit.utils import jwt_identity, identity_loader  # noqa
+from conduit.auth import identity_loader, load_user  # noqa
+from conduit.tokens import add_identity_claims, is_blacklisted  # noqa
 
 jwt = JWTManager()
-jwt.user_loader_callback_loader(jwt_identity)
+jwt.user_claims_loader(add_identity_claims)
+jwt.user_loader_callback_loader(load_user)
 jwt.user_identity_loader(identity_loader)
+
+
+@jwt.token_in_blacklist_loader
+def check_token_blacklist(decoded_token):
+    """Return True for tokens revoked by an explicit logout."""
+    return is_blacklisted(decoded_token.get('jti'))

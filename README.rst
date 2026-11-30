@@ -48,6 +48,34 @@ variable is unset or is set to ``0``, so that ``ProdConfig`` is used, and
 set ``DATABASE_URL`` which is your postgresql URI for example
 ``postgresql://localhost/example`` (this is set by default in heroku).
 
+Token revocation
+~~~~~~~~~~~~~~~~
+
+Access tokens can be revoked before they expire in two ways:
+
+* Changing a password bumps the user's ``token_version``, which invalidates
+  every token previously issued to that user. The check reuses the user row
+  already loaded on each authenticated request, so no extra database query is
+  added. Tokens issued before this column existed have no version claim and
+  keep working until they expire, so the upgrade does not force a global
+  re-login.
+* ``POST /api/user/logout`` blacklists only the presented token's ``jti``,
+  leaving the user's other sessions untouched.
+
+The blacklist is stored through Flask-Caching. Configure a shared cache
+backend (for example ``CACHE_TYPE='redis'``) in production so revocations are
+visible to every application process; blacklist entries expire on their own
+when the corresponding token would have expired.
+
+The new column requires a schema migration::
+
+    flask db migrate
+    flask db upgrade
+
+Or, on an existing database without migrations::
+
+    ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0;
+
 
 Shell
 -----
