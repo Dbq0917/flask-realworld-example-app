@@ -7,6 +7,8 @@ from flask_cors import CORS
 from flask_jwt_extended import JWTManager
 from flask_migrate import Migrate
 from flask_sqlalchemy import SQLAlchemy, Model
+from sqlalchemy.engine import Engine
+from sqlalchemy import event
 
 
 class CRUDMixin(Model):
@@ -42,6 +44,16 @@ db = SQLAlchemy(model_class=CRUDMixin)
 migrate = Migrate()
 cache = Cache()
 cors = CORS()
+
+
+@event.listens_for(Engine, 'connect')
+def _set_sqlite_pragma(dbapi_connection, connection_record):
+    # SQLite ignores ON DELETE CASCADE unless foreign keys are enabled on
+    # every connection; other dialects already enforce foreign keys.
+    if dbapi_connection.__class__.__module__.startswith('sqlite3'):
+        cursor = dbapi_connection.cursor()
+        cursor.execute('PRAGMA foreign_keys=ON')
+        cursor.close()
 
 from conduit.utils import jwt_identity, identity_loader  # noqa
 

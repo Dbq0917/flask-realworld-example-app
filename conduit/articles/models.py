@@ -10,12 +10,16 @@ from conduit.database import (Model, SurrogatePK, db, Column,
 from conduit.profile.models import UserProfile
 
 favoriter_assoc = db.Table("favoritor_assoc",
-                           db.Column("favoriter", db.Integer, db.ForeignKey("userprofile.id")),
-                           db.Column("favorited_article", db.Integer, db.ForeignKey("article.id")))
+                           db.Column("favoriter", db.Integer, db.ForeignKey(
+                               "userprofile.id", ondelete="CASCADE")),
+                           db.Column("favorited_article", db.Integer, db.ForeignKey(
+                               "article.id", ondelete="CASCADE")))
 
 tag_assoc = db.Table("tag_assoc",
-                     db.Column("tag", db.Integer, db.ForeignKey("tags.id")),
-                     db.Column("article", db.Integer, db.ForeignKey("article.id")))
+                     db.Column("tag", db.Integer, db.ForeignKey(
+                         "tags.id", ondelete="CASCADE")),
+                     db.Column("article", db.Integer, db.ForeignKey(
+                         "article.id", ondelete="CASCADE")))
 
 
 class Tags(Model):

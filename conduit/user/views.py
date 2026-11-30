@@ -64,3 +64,11 @@ def update_user(**kwargs):
         kwargs['updated_at'] = user.created_at.replace(tzinfo=None)
     user.update(**kwargs)
     return user
+
+
+@blueprint.route('/api/user', methods=('DELETE',))
+@jwt_required
+def delete_user():
+    from conduit.cleanup import delete_user as delete_user_with_dependents
+    delete_user_with_dependents(current_user)
+    return '', 200

@@ -5,8 +5,10 @@ from conduit.database import (Model, SurrogatePK, db,
 
 
 followers_assoc = db.Table("followers_assoc",
-                           db.Column("follower", db.Integer, db.ForeignKey("userprofile.user_id")),
-                           db.Column("followed_by", db.Integer, db.ForeignKey("userprofile.user_id")))
+                           db.Column("follower", db.Integer, db.ForeignKey(
+                               "userprofile.id", ondelete="CASCADE")),
+                           db.Column("followed_by", db.Integer, db.ForeignKey(
+                               "userprofile.id", ondelete="CASCADE")))
 
 
 class UserProfile(Model, SurrogatePK):

@@ -121,3 +121,16 @@ def urls(url, order):
 
     for row in rows:
         click.echo(str_template.format(*row[:column_length]))
+
+
+@click.command()
+@click.option('--batch-size', default=1000, show_default=True,
+              help='Rows deleted per transaction.')
+@with_appcontext
+def purge_orphans(batch_size):
+    """Delete orphaned rows left behind by older, non-cascading deletes."""
+    from conduit.cleanup import purge_orphans as purge
+
+    counts = purge(batch_size=batch_size)
+    for name, count in counts.items():
+        click.echo('{0}: {1} orphan row(s) deleted'.format(name, count))

@@ -71,7 +71,10 @@ def update_article(slug, **kwargs):
 @jwt_required
 def delete_article(slug):
     article = Article.query.filter_by(slug=slug, author_id=current_user.profile.id).first()
-    article.delete()
+    if not article:
+        raise InvalidUsage.article_not_found()
+    from conduit.cleanup import delete_article as delete_article_with_dependents
+    delete_article_with_dependents(article)
     return '', 200
 
 
