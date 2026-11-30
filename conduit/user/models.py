@@ -16,6 +16,8 @@ class User(SurrogatePK, Model):
     updated_at = Column(db.DateTime, nullable=False, default=dt.datetime.utcnow)
     bio = Column(db.String(300), nullable=True)
     image = Column(db.String(120), nullable=True)
+    token_version = Column(db.Integer, nullable=False, default=0,
+                           server_default='0')
     token: str = ''
 
     def __init__(self, username, email, password=None, **kwargs):
@@ -28,7 +30,10 @@ class User(SurrogatePK, Model):
 
     def set_password(self, password):
         """Set password."""
+        password_changed = self.password is not None
         self.password = bcrypt.generate_password_hash(password)
+        if password_changed:
+            self.token_version = (self.token_version or 0) + 1
 
     def check_password(self, value):
         """Check password."""

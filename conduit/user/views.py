@@ -1,13 +1,17 @@
 # -*- coding: utf-8 -*-
 """User views."""
-from flask import Blueprint, request
-from flask_apispec import use_kwargs, marshal_with
-from flask_jwt_extended import jwt_required, jwt_optional, create_access_token, current_user
+from flask import Blueprint, jsonify, request
+from flask_apispec import marshal_with, use_kwargs
+from flask_jwt_extended import (
+    create_access_token, current_user, get_raw_jwt, jwt_optional,
+    jwt_required
+)
 from sqlalchemy.exc import IntegrityError
 
 from conduit.database import db
 from conduit.exceptions import InvalidUsage
 from conduit.profile.models import UserProfile
+from conduit.token_store import revoke_token
 from .models import User
 from .serializers import user_schema
 
@@ -58,9 +62,20 @@ def update_user(**kwargs):
     user = current_user
     # take in consideration the password
     password = kwargs.pop('password', None)
+    password_changed = bool(password)
     if password:
         user.set_password(password)
     if 'updated_at' in kwargs:
         kwargs['updated_at'] = user.created_at.replace(tzinfo=None)
     user.update(**kwargs)
+    if password_changed:
+        user.token = create_access_token(identity=user, fresh=True)
     return user
+
+
+@blueprint.route('/api/user/logout', methods=('POST', 'DELETE'))
+@blueprint.route('/api/users/logout', methods=('POST', 'DELETE'))
+@jwt_required
+def logout_user():
+    revoke_token(get_raw_jwt())
+    return jsonify({'message': 'Successfully logged out'})
